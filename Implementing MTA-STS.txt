@@ -1,0 +1,184 @@
+Implementing the MTA-STS protocol
+
+# Overview
+The purpose of this guide is to show how to implement the MTA Strict Transport Security (MTA-STS) protocol for your domain
+
+# Prerequisites
+Access to Azure Dev Ops with the ability to create and edit projects
+Access to a suitable Azure subscription with the ability to create and edit resources
+Access to your domain registrar with the ability to create and edit DNS records
+Git for Windows (with credential manager) installed on your machine (download from here: https://git-scm.com/download/win)
+
+# Identify the MX record hostname
+Using a service such as MX Toolbox (https://mxtoolbox.com/) identify the hostname that the MX record points to
+Make a note of the Hostname as we will need to use it later
+
+# Create a project in Azure Dev Ops
+Point a web browser at https://dev.azure.com and log in with an admin account (ensure that you change the DevOps URL to your own)
+Click on the New Project button and create a new Private project (leave the Advanced settings as they are)
+  
+# Initialise the repository
+Click on Repos in the left-hand side and ensure that HTTPS is selected
+Copy the URL that was generated for the repository as it will be needed next
+
+Open the Git CMD prompt on your machine and paste the following for example (ensuring that you change the URL and local repository path):
+git clone https://contosodevops@dev.azure.com/contosodevops/MTA-STS/_git/MTA-STS "C:\Users\john\Repos\mta-sts"
+
+Enter your admin account credentials in the Git Credential Manager window if/when prompted
+ 
+# Create files for the repository
+In Windows Explorer, browse to the location of the local repository
+Create a new folder called Web
+Double-click on the Web folder and create another new folder called .well-known
+Double-click on the .well-known folder and create a new text file called mta-sts.txt containing the following text (ensuring that you change the MX record accordingly):
+
+version: STSv1
+mode: testing
+mx: contoso.mail.protection.outlook.com
+max_age: 86400
+
+Note – ensure that there are no new lines after the last line
+
+Go up a level to the Web folder and create a new HTML file called index.html containing the following text:
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MTA-STS policy</title>
+    <meta name="description" content="MTA-STS policy" />
+    <meta name="robots" content="index,follow" />
+  </head>
+  <body>
+      <h1>MTA-STS policy</h1>
+      <p>This web site is just for serving our MTA-STS settings. There is no other content here.</p>
+  </body>
+</html>
+
+# Push files to the repository
+In the Git CMD prompt on your machine, change the current directory to the location of the local repository, ensuring that you change the path to match your own:
+
+CD "C:\Users\john\Repos\mta-sts"
+
+Then type the following commands, one line at a time:
+
+git add web/index.html
+git add web/.well-known/mta-sts.txt
+git commit -m "Create MTA-STS policy"
+git push
+
+The final command should complete successfully
+
+In the Azure Dev Ops portal, click on Files in the left-hand side
+The repository should now contain a folder called Web
+Expanding the Web folder should reveal the test file created earlier
+ 
+The Azure Dev Ops repository has now been successfully initialised
+
+# Create an Azure Static Web App
+Point a web browser at https://portal.azure.com/ and log in with an admin account
+
+Click on Home and type Subscriptions into the search field, press Enter
+Locate a suitable subscription to create the required resources in
+
+Create a Resource Group
+Scroll down to Resource Groups on the left-hand side
+Click the Create button
+Fill in the Basics
+Confirm that it has passed verification and click Create
+Click Refresh and confirm that the new Resource Group appears in the list
+ 
+Click on the new Resource Group and then click Create
+Note – subsequent static web apps must be created in this resource group, don’t create a another one
+
+Create a Static Web App
+Type static web app in the search field and press Enter
+Click on the Static Web App tile
+Click Create
+
+On the Basics tab, select the Subscription and Resource Group and create a suitable name for the app
+ 
+Click Create
+Wait for the deployment to complete then click Go to Resource
+ 
+Click on Custom domains in the left-hand side
+Click Add and add a new Custom Domain on other DNS
+ 
+Note – every mail-enabled domain needs a custom domain called “mta-sts.” creating for it
+
+Click Next
+You will need to prove domain ownership by creating a CNAME or TXT record in the public DNS
+Create an appropriate record in your DNS provider, remembering to add a full stop on the end
+Click Add and wait for the domain ownership validation to complete
+Click Close
+
+Select the new custom domain and click Set Default
+ 
+Click Hosting Plan in the left-hand side
+Select the Standard plan and click Save
+
+Click Overview in the left-hand side
+ 
+Click Manage deployment token and make a note of the value provided
+ 
+Click Close
+
+# Set up a build pipeline
+Point a web browser at https://dev.azure.com/contosodevops and log in with an admin account (ensure that you change the DevOps URL to your own)
+
+Click on Repos and then Files in the left-hand side
+Click the Set up build button
+Click Starter pipeline
+ 
+Remove all the code from the YAML file and replace it with this instead, ensuring that you remove any new line at the end:
+
+trigger:
+- master
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+- checkout: self
+- task: AzureStaticWebApp@0
+  inputs:
+    app_location: '/web'
+    azure_static_web_apps_api_token: $(deploymenttoken)
+
+Click the Variables button
+Click New Variable
+ 
+Enter “deploymenttoken” as the name and paste in the deployment token that was copied earlier. Ensure that you tick the "Keep this value secret" box
+ 
+Click Ok
+Click Save
+ 
+
+# Running the build pipeline
+Click Save and run
+Confirm that the job is queued
+The job should then start to run
+ 
+When complete, the status will change to Success
+ 
+The build pipeline has now completed successfully, and the Azure Dev Ops repo has been uploaded to the Static Web App.
+Note – this can be confirmed by pointing a Web browser at https://mta-sts.contoso.com and seeing the holding text you created above (ensure that you change this to your own URL)
+ 
+# Creating the MTA-STS Policy in DNS
+The MTA-STS policy is published via a TXT record in DNS
+Log in to your DNS hosting provider and create a TXT record in the appropriate zone similar to the following example:
+
+_mta-sts.contoso.com
+v=STSv1; id=135107022026
+
+Note – the ID is in the following format: <24hrtime><day><month><year>
+Note – the ID should be incremented whenever any changes to the Static Web App files have been made
+
+Using a tool such as dig or MX Toolbox, confirm that the TXT record exists and has been created correctly.
+
+Further information
+https://www.gov.uk/government/publications/email-security-standards/using-the-mail-transfer-agent-strict-transport-security-mta-sts-protocol-in-your-organisation
+https://docs.microsoft.com/en-us/azure/static-web-apps/publish-devops
+https://git-scm.com/download/win
+https://aykevl.nl/apps/mta-sts/ - MTA-STS Validator
